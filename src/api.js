@@ -7,6 +7,8 @@ export async function api(path, body) {
     if (data.session) headers.Authorization = 'Bearer ' + data.session.access_token
   }
   const response = await fetch(path, body === undefined ? { headers } : { method: 'POST', headers, body: JSON.stringify(body) })
+  const contentType = response.headers.get('content-type') || ''
+  if (!contentType.includes('application/json')) throw new Error('Store API is unavailable. Please try again later.')
   const data = await response.json()
   if (!response.ok) throw new Error(data.error || 'Request failed')
   return data
