@@ -1,43 +1,90 @@
+
 import { gatewayInfo, gatewaySession, createGatewayOrder, reconcileGatewayOrder, whatsappConfigured, localDemoEnabled } from './razorpay-payments.js'
 
 const statuses = ['Accepted', 'Preparing', 'Ready', 'Out for delivery', 'Completed', 'Cancelled']
 const productFields = ['category_id', 'name', 'full_description', 'food_type', 'base_price', 'stock_quantity', 'is_available', 'is_published', 'image_url', 'variants', 'addons']
+const publicShopFields = ['id', 'name', 'description', 'contact_phone', 'is_open', 'delivery_fee', 'pickup_enabled', 'delivery_enabled', 'whatsapp_number']
 const pick = (obj, keys) => Object.fromEntries(keys.filter(k => obj[k] !== undefined).map(k => [k, obj[k]]))
 const fail = (res, error) => res.status(400).json({ error: error.message || 'Request failed' })
 
 export function installShopRoutes(app, db, ownerSession) {
   async function shop() {
-    const { data, error } = await db.from('shops').select('*').order('created_at').limit(1).single()
+    const { data, error } = await db.from('shops')
+      .select('*').order('created_at').limit(1).single()
     if (error) throw error
     return data
   }
+
   async function rows(table, id) {
     const { data, error } = await db.from(table).select('*').eq('shop_id', id)
     if (error) throw error
     return data
   }
+
   app.get('/api/menu', async (req, res) => {
     try {
-      const s = await shop()
-      const [categories, products] = await Promise.all([rows('categories', s.id), rows('products', s.id)])
+      const { data: s, error: shopError } = await db.from('shops')
+        .select(publicShopFields.join(','))
+        .order('created_at')
+        .limit(1)
+        .single()
+
+      if (shopError) throw shopError
+
+      const [categoryResult, productResult] = await Promise.all([
+        db.from('categories')
+          .select('id,name,display_order,is_active')
+          .eq('shop_id', s.id)
+          .eq('is_active', true)
+          .order('display_order'),
+        db.from('products')
+          .select('id,category_id,name,full_description,food_type,base_price,stock_quantity,is_available,is_published,image_url,variants,addons')
+          .eq('shop_id', s.id)
+          .eq('is_published', true)
+          .eq('is_available', true)
+          .is('archived_at', null)
+      ])
+
+      if (categoryResult.error) throw categoryResult.error
+      if (productResult.error) throw productResult.error
+
+      const gateway = gatewayInfo()
+
+      res.set('Cache-Control', 'public, s-maxage=30, stale-while-revalidate=120')
+
       res.json({
-        shop: { ...pick(s, ['id', 'name', 'description', 'contact_phone', 'is_open', 'delivery_fee', 'pickup_enabled', 'delivery_enabled', 'whatsapp_number']),
-          upi_enabled: gatewayInfo().enabled, gateway_mode: gatewayInfo().mode, whatsapp_enabled: whatsappConfigured() && gatewayInfo().mode !== 'demo' },
-        categories: categories.filter(c => c.is_active).sort((a,b) => a.display_order-b.display_order),
-        products: products.filter(p => p.is_published && p.is_available && !p.archived_at)
+        shop: {
+          ...s,
+          upi_enabled: gateway.enabled,
+          gateway_mode: gateway.mode,
+          whatsapp_enabled: whatsappConfigured() && gateway.mode !== 'demo'
+        },
+        categories: categoryResult.data || [],
+        products: productResult.data || []
       })
-    } catch (e) { fail(res, e) }
+    } catch (e) {
+      fail(res, e)
+    }
   })
+
   app.get('/api/admin/menu', ownerSession, async (req, res) => {
     try {
       const s = await shop()
       const [categories, products] = await Promise.all([rows('categories', s.id), rows('products', s.id)])
-      res.json({ shop: pick(s, ['id','name','description','contact_phone','is_open','delivery_fee','pickup_enabled','delivery_enabled','upi_id','upi_payee_name','notification_email','whatsapp_number']),
+      res.json({
+        shop: pick(s, ['id','name','description','contact_phone','is_open','delivery_fee','pickup_enabled','delivery_enabled','upi_id','upi_payee_name','notification_email','whatsapp_number']),
         email_setup: { provider_configured: !!(process.env.RESEND_API_KEY && process.env.ORDER_EMAIL_FROM), owner_email_configured: !!s.notification_email },
-        payment_setup: gatewayInfo(), whatsapp_setup: whatsappConfigured(),
-        categories, products, orders: [...(s.order_records || [])].reverse() })
-    } catch (e) { fail(res, e) }
+        payment_setup: gatewayInfo(),
+        whatsapp_setup: whatsappConfigured(),
+        categories,
+        products,
+        orders: [...(s.order_records || [])].reverse()
+      })
+    } catch (e) {
+      fail(res, e)
+    }
   })
+
   app.post('/api/admin/category', ownerSession, async (req, res) => {
     try {
       const s = await shop()
@@ -49,8 +96,11 @@ export function installShopRoutes(app, db, ownerSession) {
       const { error } = await query
       if (error) throw error
       res.json({ ok: true })
-    } catch (e) { fail(res, e) }
+    } catch (e) {
+      fail(res, e)
+    }
   })
+
   app.post('/api/admin/product', ownerSession, async (req, res) => {
     try {
       const s = await shop()
@@ -67,8 +117,11 @@ export function installShopRoutes(app, db, ownerSession) {
       const { error } = await query
       if (error) throw error
       res.json({ ok: true })
-    } catch (e) { fail(res, e) }
+    } catch (e) {
+      fail(res, e)
+    }
   })
+
   app.post('/api/admin/settings', ownerSession, async (req, res) => {
     try {
       const s = await shop()
@@ -86,8 +139,11 @@ export function installShopRoutes(app, db, ownerSession) {
       const { error } = await db.from('shops').update(value).eq('id', s.id)
       if (error) throw error
       res.json({ ok: true })
-    } catch (e) { fail(res, e) }
+    } catch (e) {
+      fail(res, e)
+    }
   })
+
   app.post('/api/orders', async (req, res) => {
     try {
       const s = await shop()
@@ -112,8 +168,11 @@ export function installShopRoutes(app, db, ownerSession) {
         }
       }
       res.status(201).json(data)
-    } catch (e) { fail(res, e) }
+    } catch (e) {
+      fail(res, e)
+    }
   })
+
   app.post('/api/track', async (req, res) => {
     try {
       const s = await shop()
@@ -124,8 +183,11 @@ export function installShopRoutes(app, db, ownerSession) {
         Object.assign(result, pick(order, ['upi_id','payee_name']))
       }
       res.json(result)
-    } catch (e) { fail(res, e) }
+    } catch (e) {
+      fail(res, e)
+    }
   })
+
   app.post('/api/payment-status', async (req, res) => {
     try {
       const s = await shop()
@@ -135,10 +197,15 @@ export function installShopRoutes(app, db, ownerSession) {
       const { data: latest, error } = await db.from('shops').select('order_records').eq('id', s.id).single()
       if (error) throw error
       const current = latest.order_records.find(o => o.id === order.id)
-      res.json({ ...pick(current, ['id','status','payment_status','payment_reference']),
-        gateway: gatewaySession(current) })
-    } catch (e) { fail(res, e) }
+      res.json({
+        ...pick(current, ['id','status','payment_status','payment_reference']),
+        gateway: gatewaySession(current)
+      })
+    } catch (e) {
+      fail(res, e)
+    }
   })
+
   app.post('/api/demo-payment', async (req, res) => {
     try {
       if (!localDemoEnabled()) return res.status(404).json({ error: 'Demo mode is unavailable' })
@@ -153,8 +220,11 @@ export function installShopRoutes(app, db, ownerSession) {
       })
       if (error) throw error
       res.json({ id: order.id, status: 'Accepted', payment_status: 'Paid', payment_reference: 'demo_pay_' + order.id, gateway: null })
-    } catch (e) { fail(res, e) }
+    } catch (e) {
+      fail(res, e)
+    }
   })
+
   app.post('/api/admin/order-status', ownerSession, async (req, res) => {
     try {
       if (!statuses.includes(req.body.status)) throw new Error('Invalid status')
@@ -162,8 +232,11 @@ export function installShopRoutes(app, db, ownerSession) {
       const { error } = await db.rpc('update_food_checkout_status', { p_shop: s.id, p_order: req.body.id, p_status: req.body.status })
       if (error) throw error
       res.json({ ok: true })
-    } catch (e) { fail(res, e) }
+    } catch (e) {
+      fail(res, e)
+    }
   })
+
   app.post('/api/admin/delivery-tracking', ownerSession, async (req, res) => {
     try {
       const s = await shop()
@@ -175,8 +248,11 @@ export function installShopRoutes(app, db, ownerSession) {
       })
       if (error) throw error
       res.json({ ok: true })
-    } catch (e) { fail(res, e) }
+    } catch (e) {
+      fail(res, e)
+    }
   })
+
   app.post('/api/admin/confirm-payment', ownerSession, async (req, res) => {
     try {
       const s = await shop()
@@ -188,15 +264,22 @@ export function installShopRoutes(app, db, ownerSession) {
       })
       if (error) throw error
       res.json({ ok: true })
-    } catch (e) { fail(res, e) }
+    } catch (e) {
+      fail(res, e)
+    }
   })
+
   app.post('/api/admin/confirm-cash', ownerSession, async (req, res) => {
     try {
       const s = await shop()
-      const { error } = await db.rpc('confirm_food_cash_payment', { p_shop: s.id, p_order: req.body.id,
-        p_whatsapp: whatsappConfigured() && gatewayInfo().mode !== 'demo' })
+      const { error } = await db.rpc('confirm_food_cash_payment', {
+        p_shop: s.id, p_order: req.body.id,
+        p_whatsapp: whatsappConfigured() && gatewayInfo().mode !== 'demo'
+      })
       if (error) throw error
       res.json({ ok: true })
-    } catch (e) { fail(res, e) }
+    } catch (e) {
+      fail(res, e)
+    }
   })
 }
