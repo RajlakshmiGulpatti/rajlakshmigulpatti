@@ -25,7 +25,14 @@ export default function Home() {
   const { t, picker, lang } = useLanguage()
   const l = key => (labels[lang] || labels.en)[keys.indexOf(key)] || key
 
-  const [menu, setMenu] = useState(null)
+  // const [menu, setMenu] = useState(null)
+    const [menu, setMenu] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('menu-cache'))
+    } catch {
+      return null
+    }
+  })
   const [error, setError] = useState('')
   const [view, setView] = useState('menu')
   const [search, setSearch] = useState('')
@@ -44,8 +51,16 @@ export default function Home() {
 
   async function load() {
     try {
-      setMenu(await api('/api/menu'))
+            const data = await Promise.race([
+        api('/api/menu'),
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new Error('Unable to load the menu. Please try again.')), 15000))
+      ])
+      setMenu(data)
       setError('')
+      try {
+        localStorage.setItem('menu-cache', JSON.stringify(data))
+      } catch {}
     } catch (e) {
       setError(e.message)
     }
@@ -678,5 +693,22 @@ export default function Home() {
         </section>
       )}
     </main>
+        <footer style={{ marginTop: 48, padding: '32px 20px 20px', background: '#1f2937', color: '#d1d5db' }}>
+      <div style={{ maxWidth: 1000, margin: '0 auto', display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 24, textAlign: 'left' }}>
+        <div>
+          <h3 style={{ margin: 0, color: '#fff' }}>{menu?.shop.name || 'Rajlakshmi Gulpatti'}</h3>
+          <p style={{ margin: '8px 0 0' }}>Online food ordering</p>
+        </div>
+        <div>
+          <h4 style={{ margin: 0, color: '#fff' }}>Customer Support</h4>
+          <p style={{ margin: '8px 0 0' }}>
+            <a href="tel:+917057535411" style={{ color: '#fbbf24', textDecoration: 'none' }}>+91 70575 35411</a>
+          </p>
+        </div>
+      </div>
+      <p style={{ maxWidth: 1000, margin: '24px auto 0', paddingTop: 16, borderTop: '1px solid #374151', textAlign: 'center', fontSize: 13 }}>
+        © {new Date().getFullYear()} {menu?.shop.name || 'Rajlakshmi Gulpatti'}. All rights reserved.
+      </p>
+    </footer>
   </>
 }
