@@ -10,7 +10,7 @@ const nextStatuses = {
   Placed: ['Accepted','Cancelled'], Accepted: ['Preparing','Cancelled'],
   Preparing: ['Ready','Out for delivery','Cancelled'], Ready: ['Completed'], 'Out for delivery': ['Completed']
 }
-const isClosed = o => ['Completed','Cancelled'].includes(o.status)
+const groupOf = o => ['Completed','Cancelled'].includes(o.status) ? o.status : 'Pending'
 async function readPhoto(file) {
   const bitmap = await createImageBitmap(file)
   const scale = Math.min(1, 1000 / Math.max(bitmap.width, bitmap.height))
@@ -32,9 +32,14 @@ export default function Dashboard() {
   const [settings, setSettings] = useState(null)
   const [busy, setBusy] = useState(false)
   const seen = useRef(null)
+  const [saving, setSaving] = useState([])
+  const changes = useRef({ count: 0, pending: 0 })
   async function refresh() {
+    const stamp = changes.current.count
     try {
       const result = await api('/api/admin/menu')
+      // Ignore data requested before the latest status change
+      if (changes.current.pending || stamp !== changes.current.count) return
       const ids = new Set(result.orders.map(o => o.id))
       if (seen.current && [...ids].some(id => !seen.current.has(id))) setNotice('New order received')
       seen.current = ids; setData(result); setError('')
@@ -49,6 +54,19 @@ export default function Dashboard() {
     setBusy(true); setError(''); setNotice('')
     try { await api('/api/admin/' + path, value); close?.(); setNotice('Saved'); await refresh() }
     catch (e) { setError(e.message) } finally { setBusy(false) }
+  }
+  // Show the new status at once, then save it in the background
+  async function setStatus(order, status) {
+    const apply = value => setData(old => ({ ...old, orders: old.orders.map(x => x.id === order.id ? { ...x, status: value } : x) }))
+    changes.current.count++; changes.current.pending++
+    setSaving(ids => [...ids, order.id]); setError(''); apply(status)
+    let failure = ''
+    try { await api('/api/admin/order-status', { id: order.id, status }) }
+    catch (e) { failure = e.message; apply(order.status) }
+    changes.current.pending--
+    setSaving(ids => ids.filter(id => id !== order.id))
+    await refresh()
+    if (failure) setError(failure)
   }
   function editProduct(p) {
     setProduct(p ? { ...p, stock_quantity: p.stock_quantity ?? '', category_id: p.category_id || '' } : emptyProduct())
@@ -67,7 +85,7 @@ export default function Dashboard() {
   }
   if (!data) return <section className="panel"><p>{error || 'Loading dashboard…'}</p><button onClick={refresh}>Refresh</button></section>
   // The server sends the newest orders first
-  const shown = view === 'Latest' ? data.orders.slice(0, 5) : data.orders.filter(o => isClosed(o) === (view === 'Completed'))
+  const shown = view === 'Latest' ? data.orders.slice(0, 5) : data.orders.filter(o => groupOf(o) === view)
   return <section className="dashboard">
     <div className="section-heading"><h2>Dashboard</h2><button className="secondary" onClick={refresh}>Refresh</button></div>
     {data.payment_setup && <div className="setup-note"><strong>Online payments · {data.payment_setup.enabled ? data.payment_setup.mode + ' mode' : 'Setup required'}</strong>
@@ -84,7 +102,7 @@ export default function Dashboard() {
     {error && <p className="error" role="alert">{error}</p>}
     <div className="chips">{['Orders','Products','Categories','Shop settings'].map(x => <button key={x} className={tab === x ? 'active' : ''} onClick={() => { setTab(x); setError('') }}>{x}</button>)}</div>
     {tab === 'Orders' && <section><h3>Orders</h3>
-      <div className="chips">{['Pending','Completed'].map(x => <button key={x} className={view === x ? 'active' : ''} onClick={() => setView(view === x ? 'Latest' : x)}>{x} ({data.orders.filter(o => isClosed(o) === (x === 'Completed')).length})</button>)}</div>
+      <div className="chips">{['Pending','Completed','Cancelled'].map(x => <button key={x} className={view === x ? 'active' : ''} onClick={() => setView(view === x ? 'Latest' : x)}>{x} ({data.orders.filter(o => groupOf(o) === x).length})</button>)}</div>
       <h4>{view === 'Latest' ? 'Latest 5 orders' : view + ' orders'}</h4>
       {!shown.length && <p>No orders yet.</p>}
       {shown.map(o => <article className="panel order" key={o.id}>
@@ -101,7 +119,7 @@ export default function Dashboard() {
         {o.status === 'Out for delivery' && <p className="notice">Once the partner confirms delivery, mark this order Completed.</p>}
         {o.status === 'Ready' && <p className="notice">Once the customer collects the order, mark it Completed.</p>}
         <div className="actions">{(nextStatuses[o.status] || []).filter(s => !(s === 'Ready' && o.fulfillment === 'delivery') && !(s === 'Out for delivery' && o.fulfillment === 'pickup')).map(s =>
-          <button key={s} disabled={busy} className={s === 'Cancelled' ? 'danger' : ''} onClick={() => save('order-status',{ id: o.id, status: s })}>{s}</button>)}</div>
+          <button key={s} disabled={saving.includes(o.id)} className={s === 'Cancelled' ? 'danger' : ''} onClick={() => setStatus(o, s)}>{s}</button>)}</div>
       </article>)}</section>}
     {tab === 'Categories' && <section><div className="section-heading"><h3>Categories</h3><button onClick={() => setCategory({ name: '', display_order: 0, is_active: true })}>Add category</button></div>
       {category && <form className="panel form" onSubmit={e => { e.preventDefault(); save('category',category,() => setCategory(null)) }}>
