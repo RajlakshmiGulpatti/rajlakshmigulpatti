@@ -1,6 +1,6 @@
 import { whatsappConfigured } from './razorpay-payments.js'
 
-export function startWhatsAppWorker(db) {
+export function startWhatsAppWorker(db, { manual = false } = {}) {
   if (!whatsappConfigured()) return
   const e = process.env
   let running = false
@@ -38,6 +38,7 @@ export function startWhatsAppWorker(db) {
     } catch { console.error('WhatsApp queue unavailable. Check the migration.') }
     finally { running = false }
   }
+  if (manual) return run
   run()
   setInterval(run, 30000).unref()
 }

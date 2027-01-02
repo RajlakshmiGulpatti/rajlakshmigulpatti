@@ -21,7 +21,7 @@ export function formatOrderEmail(job, from, ownerEmail) {
     text: (['test','demo'].includes(o.gateway_mode) ? 'TEST ORDER — no real payment was taken.\n\n' : '') + text }
 }
 
-export function startOrderEmailWorker(db) {
+export function startOrderEmailWorker(db, { manual = false } = {}) {
   const { RESEND_API_KEY, ORDER_EMAIL_FROM } = process.env
   if (!RESEND_API_KEY || !ORDER_EMAIL_FROM) {
     console.log('Order emails are waiting for RESEND_API_KEY and ORDER_EMAIL_FROM in .env.')
@@ -60,6 +60,7 @@ export function startOrderEmailWorker(db) {
     } catch { console.error('Order email queue unavailable. Check the email migration.') }
     finally { running = false }
   }
+  if (manual) return run
   run()
   const timer = setInterval(run, 30000)
   timer.unref()

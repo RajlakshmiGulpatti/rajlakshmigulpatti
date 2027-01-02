@@ -66,7 +66,7 @@ export function whatsappConfigured() {
   return !!(e.WHATSAPP_ENABLED === 'true' && e.WHATSAPP_ACCESS_TOKEN && e.WHATSAPP_PHONE_NUMBER_ID && e.WHATSAPP_API_VERSION &&
     e.WHATSAPP_CUSTOMER_TEMPLATE && e.WHATSAPP_OWNER_TEMPLATE)
 }
-export function startGatewayReconciliation(db) {
+export function startGatewayReconciliation(db, { manual = false } = {}) {
   if (localDemo() || !config()) return
   let running = false
   async function run() {
@@ -81,6 +81,7 @@ export function startGatewayReconciliation(db) {
     } catch { console.error('Payment status worker could not read orders.') }
     finally { running = false }
   }
+  if (manual) return run
   run()
   setInterval(run, 30000).unref()
 }
