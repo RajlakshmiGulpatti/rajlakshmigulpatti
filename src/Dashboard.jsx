@@ -111,7 +111,7 @@ export default function Dashboard() {
         <p><b>{o.customer_name}</b> · {o.phone}{o.address && <><br />{o.address}</>}</p>
         {o.items.map((x,i) => <div className="line" key={i}><span>{x.quantity} × {x.name}
           <small>{[x.variant?.name,...x.addons].filter(Boolean).join(', ')}</small></span><b>{money(x.unit_price*x.quantity)}</b></div>)}
-        <p>Delivery {money(o.delivery_fee)} · <b>Total {money(o.total)}</b> · {o.payment_method === 'upi' ? 'UPI' : 'Cash'}</p>
+        <p>Delivery {money(o.delivery_fee)} · Platform fee {money(o.platform_fee || 0)} · <b>Total {money(o.total)}</b> · {o.payment_method === 'upi' ? 'UPI' : 'Cash'}</p>
         <PaymentStatus order={o} busy={busy} onSave={(value, close) => save(value.cash ? 'confirm-cash' : 'confirm-payment',value,close)} />
         {o.fulfillment === 'delivery' && <DeliveryTracking order={o} busy={busy}
           onSave={(value, close) => save('delivery-tracking', value, close)} />}

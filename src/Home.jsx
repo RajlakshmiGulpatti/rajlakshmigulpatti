@@ -111,6 +111,10 @@ export default function Home() {
 
   const subtotal = cart.reduce((n, x) => n + x.price * x.quantity, 0)
   const fee = fulfillment === 'delivery' ? Number(menu?.shop.delivery_fee || 0) : 0
+  // Same rule as the server (14_platform_fee.sql): Rs 1, plus 2% + GST when paying online
+  const beforeFee = subtotal + fee
+  const grandTotal = payment === 'upi' && menu?.shop.upi_enabled ? Math.ceil((beforeFee + 1) / 0.9764 - 1e-9) : beforeFee + 1
+  const platformFee = grandTotal - beforeFee
 
   const categoryNames = useMemo(() => {
     return new Map((menu?.categories || []).map(c => [c.id, c.name]))
@@ -574,11 +578,12 @@ export default function Home() {
               items: cart,
               subtotal,
               delivery_fee: fee,
-              total: subtotal + fee
+              platform_fee: platformFee,
+              total: grandTotal
             }}
           />
 
-          <h3>{l('total')}: {money(subtotal + fee)}</h3>
+          <h3>{l('total')}: {money(grandTotal)}</h3>
 
           <button disabled={busy || !cart.length || !menu?.shop.is_open}>
             {busy ? 'Placing…' : l('place')}

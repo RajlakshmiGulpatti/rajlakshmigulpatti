@@ -10,6 +10,7 @@ export default function OrderBill({ bill, estimated = false }) {
     </div>)}
     <div className="bill-row bill-divider"><span>Food subtotal</span><span>{money(bill.subtotal)}</span></div>
     <div className="bill-row"><span>Delivery fee</span><span>{money(bill.delivery_fee)}</span></div>
+    {Number(bill.platform_fee) > 0 && <div className="bill-row"><span>Platform fee</span><span>{money(bill.platform_fee)}</span></div>}
     <div className="bill-row bill-total"><strong>Total payable</strong><strong>{money(bill.total)}</strong></div>
   </section>
 }

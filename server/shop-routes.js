@@ -178,7 +178,7 @@ export function installShopRoutes(app, db, ownerSession) {
       const s = await shop()
       const order = (s.order_records || []).find(o => o.id === req.body.id && o.phone === String(req.body.phone || '').trim())
       if (!order) return res.status(404).json({ error: 'Order not found' })
-      const result = pick(order, ['id','status','created_at','subtotal','delivery_fee','total','items','history','fulfillment','delivery_provider','tracking_id','tracking_url','payment_method','payment_status','payment_reference','gateway_mode'])
+      const result = pick(order, ['id','status','created_at','subtotal','delivery_fee','platform_fee','total','items','history','fulfillment','delivery_provider','tracking_id','tracking_url','payment_method','payment_status','payment_reference','gateway_mode'])
       if (order.payment_method === 'upi' && order.payment_status === 'Pending' && order.status !== 'Cancelled') {
         Object.assign(result, pick(order, ['upi_id','payee_name']))
       }
