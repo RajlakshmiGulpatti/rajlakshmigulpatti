@@ -11,13 +11,12 @@ export function formatOrderEmail(job, from, ownerEmail) {
   const paid = job.kind.endsWith('_paid')
   const payment = o.payment_method === 'upi' ? (o.payment_status === 'Paid' ? 'Paid online' : 'Pending') : 'Cash on ' + o.fulfillment
   const subject = (o.gateway_mode === 'demo' ? '[DEMO] ' : o.gateway_mode === 'test' ? '[TEST] ' : '') + (owner
-    ? `${paid ? 'Payment confirmed' : o.status === 'Awaiting payment' ? 'Payment pending' : 'New order'} · ${job.shop_name} · #${o.id.slice(0,8)}`
-    : `${paid ? 'Order confirmed' : 'Order received'} · ${job.shop_name} · #${o.id.slice(0,8)}`)
+    ? `New order received · ${job.shop_name} · #${o.id.slice(0,8)}`
+    : `Your order is placed · ${job.shop_name} · #${o.id.slice(0,8)}`)
   const text = owner
-    ? `Hello,\n\n${paid ? 'Payment has been marked received for an order.' : 'A new order has arrived. Please review it in your owner dashboard.'}\n\nOrder ID: ${o.id}\nCustomer: ${o.customer_name}\nPhone: ${o.phone}\nType: ${o.fulfillment}\nAddress: ${o.address || 'Pickup'}\nPayment: ${payment}\nStatus: ${o.status}\n\nItems\n${items}\n\nTotal: ${rupees(o.total)}\n\n${job.shop_name}`
-    : `Hello ${o.customer_name},\n\nThank you for ordering from ${job.shop_name}. ${paid ? 'Your payment was received and your order is confirmed.' : 'We have received your order.'}\n\nOrder ID: ${o.id}\n\nYour items\n${items}\n\nTotal: ${rupees(o.total)}\nOrder type: ${o.fulfillment}\nPayment: ${payment}\n\nYou can check your order using the Track order page and your order ID and phone number.\n\nThank you,\n${job.shop_name}`
+    ? `Hello,\n\nYou have received a new order. Please check your owner dashboard.\n\nOrder ID: ${o.id}\nCustomer: ${o.customer_name}\nPhone: ${o.phone}\nType: ${o.fulfillment}\nAddress: ${o.address || 'Pickup'}\nPayment: ${payment}\nStatus: ${o.status}\n\nItems\n${items}\n\nTotal: ${rupees(o.total)}\n\n${job.shop_name}`
+    : `Hello ${o.customer_name},\n\nYour order has been placed. Thank you for ordering from ${job.shop_name}.\n\nOrder ID: ${o.id}\n\nYour items\n${items}\n\nTotal: ${rupees(o.total)}\nOrder type: ${o.fulfillment}\nPayment: ${payment}\n\nYou can check your order using the Track order page and your order ID and phone number.\n\nThank you,\n${job.shop_name}`
   return { from, to: [job.recipient], subject,
-    ...(job.kind === 'customer_paid' && ownerEmail && ownerEmail !== job.recipient ? { bcc: [ownerEmail] } : {}),
     text: (['test','demo'].includes(o.gateway_mode) ? 'TEST ORDER — no real payment was taken.\n\n' : '') + text }
 }
 
@@ -43,7 +42,7 @@ export function startOrderEmailWorker(db, { manual = false } = {}) {
           // Resend's test sender delivers only to the account owner's own address.
           if (ORDER_EMAIL_FROM.includes('@resend.dev') && shop.notification_email) {
             message.to = [shop.notification_email]
-            delete message.bcc
+            if (job.kind.startsWith('customer_')) message.subject = '[Customer copy] ' + message.subject
           }
           const response = await fetch('https://api.resend.com/emails', {
             method: 'POST', signal: AbortSignal.timeout(15000),

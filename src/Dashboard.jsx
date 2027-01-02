@@ -10,6 +10,7 @@ const nextStatuses = {
   Placed: ['Accepted','Cancelled'], Accepted: ['Preparing','Cancelled'],
   Preparing: ['Ready','Out for delivery','Cancelled'], Ready: ['Completed'], 'Out for delivery': ['Completed']
 }
+const isClosed = o => ['Completed','Cancelled'].includes(o.status)
 async function readPhoto(file) {
   const bitmap = await createImageBitmap(file)
   const scale = Math.min(1, 1000 / Math.max(bitmap.width, bitmap.height))
@@ -23,6 +24,7 @@ async function readPhoto(file) {
 export default function Dashboard() {
   const [data, setData] = useState(null)
   const [tab, setTab] = useState('Orders')
+  const [view, setView] = useState('Latest')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [product, setProduct] = useState(null)
@@ -64,6 +66,8 @@ export default function Dashboard() {
       addons: product.addons.map(x => ({ name: x.name.trim(), price: Number(x.price) })) }, () => setProduct(null))
   }
   if (!data) return <section className="panel"><p>{error || 'Loading dashboard…'}</p><button onClick={refresh}>Refresh</button></section>
+  // The server sends the newest orders first
+  const shown = view === 'Latest' ? data.orders.slice(0, 5) : data.orders.filter(o => isClosed(o) === (view === 'Completed'))
   return <section className="dashboard">
     <div className="section-heading"><h2>Dashboard</h2><button className="secondary" onClick={refresh}>Refresh</button></div>
     {data.payment_setup && <div className="setup-note"><strong>Online payments · {data.payment_setup.enabled ? data.payment_setup.mode + ' mode' : 'Setup required'}</strong>
@@ -79,8 +83,11 @@ export default function Dashboard() {
     {notice && <p className="notice" role="status">{notice} <button className="secondary" onClick={() => setNotice('')}>Dismiss</button></p>}
     {error && <p className="error" role="alert">{error}</p>}
     <div className="chips">{['Orders','Products','Categories','Shop settings'].map(x => <button key={x} className={tab === x ? 'active' : ''} onClick={() => { setTab(x); setError('') }}>{x}</button>)}</div>
-    {tab === 'Orders' && <section><h3>Orders</h3>{!data.orders.length && <p>No orders yet.</p>}
-      {data.orders.map(o => <article className="panel order" key={o.id}>
+    {tab === 'Orders' && <section><h3>Orders</h3>
+      <div className="chips">{['Pending','Completed'].map(x => <button key={x} className={view === x ? 'active' : ''} onClick={() => setView(view === x ? 'Latest' : x)}>{x} ({data.orders.filter(o => isClosed(o) === (x === 'Completed')).length})</button>)}</div>
+      <h4>{view === 'Latest' ? 'Latest 5 orders' : view + ' orders'}</h4>
+      {!shown.length && <p>No orders yet.</p>}
+      {shown.map(o => <article className="panel order" key={o.id}>
         <div className="section-heading"><strong>#{o.id.slice(0,8)}</strong><span className="badge">{o.status}</span></div>
         <small>{new Date(o.created_at).toLocaleString()} · {o.fulfillment}</small>
         <p><b>{o.customer_name}</b> · {o.phone}{o.address && <><br />{o.address}</>}</p>

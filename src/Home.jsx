@@ -622,6 +622,7 @@ export default function Home() {
             </p>
           )}
 
+          {!(confirmation.payment_method === 'upi' && confirmation.payment_status !== 'Paid') && <>
           <p>Save this ID to track your order.</p>
 
           <button onClick={() => {
@@ -630,6 +631,7 @@ export default function Home() {
           }}>
             {l('track')}
           </button>
+          </>}
         </section>
       )}
 
