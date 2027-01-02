@@ -1,3 +1,4 @@
+import { waitUntil } from '@vercel/functions'
 import { createApp } from '../server/app.js'
 import { startOrderEmailWorker } from '../server/order-email.js'
 import { startGatewayReconciliation } from '../server/razorpay-payments.js'
@@ -23,13 +24,11 @@ export default function handler(req, res) {
     console.error('API initialization failed:', error.message)
     return res.status(503).json({ error: 'Store configuration is unavailable. Please try again later.' })
   }
+  // Send the response first; background jobs continue afterwards.
   if (req.method !== 'GET' || Date.now() - lastRun > 30000) {
-    const end = res.end.bind(res)
-    res.end = (...args) => {
-      res.end = end
-      runJobs().catch(error => console.error('Background job failed:', error.message)).finally(() => end(...args))
-      return res
-    }
+      waitUntil(new Promise(done => res.once('close', done))
+      .then(runJobs)
+      .catch(error => console.error('Background job failed:', error.message)))
   }
   return app(req, res)
 }
